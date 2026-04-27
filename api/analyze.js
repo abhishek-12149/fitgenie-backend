@@ -12,6 +12,31 @@ export default async function handler(req, res) {
 
   res.setHeader('Access-Control-Allow-Origin', '*');
 
+  // Simple in-memory rate limiter
+  const rateLimitMap = handler.rateLimitMap || (handler.rateLimitMap = new Map());
+  const RATE_LIMIT = 20; // max 20 requests per hour per IP
+  const WINDOW = 60 * 60 * 1000; // 1 hour
+
+  function checkRateLimit(ip) {
+    const now = Date.now();
+    const userLimit = rateLimitMap.get(ip) || { count: 0, resetAt: now + WINDOW };
+
+    if (now > userLimit.resetAt) {
+      userLimit.count = 0;
+      userLimit.resetAt = now + WINDOW;
+    }
+
+    userLimit.count++;
+    rateLimitMap.set(ip, userLimit);
+
+    return userLimit.count <= RATE_LIMIT;
+  }
+
+  const ip = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown';
+  if (!checkRateLimit(Array.isArray(ip) ? ip[0] : ip)) {
+    return res.status(429).json({ error: 'Too many requests. Please try again later.' });
+  }
+
   const { base64Image } = req.body;
 
   if (!base64Image) {
